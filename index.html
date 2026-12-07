@@ -22,10 +22,10 @@ button.on{background:#2563eb}
 <script>
 // ?ver = sem câmera (para preparar a aula ou conferir os modelos)
 const SEM_CAMERA = new URLSearchParams(location.search).has('ver');
-const mindar = SEM_CAMERA ? '' : 'mindar-image="imageTargetSrc: cartao.mind; filterMinCF:0.001; filterBeta:10; missTolerance:8"';
+const mindar = SEM_CAMERA ? '' : 'mindar-image="imageTargetSrc: cartao.mind; filterMinCF:0.0001; filterBeta:0.01; warmupTolerance:5; missTolerance:12"';
 const alvo = SEM_CAMERA
   ? '<a-entity id="alvo" position="0 -0.35 -1.9" rotation="22 0 0"></a-entity>'
-  : '<a-entity id="alvo" mindar-image-target="targetIndex:0"></a-entity>';
+  : '<a-entity id="alvo" mindar-image-target="targetIndex:0"></a-entity><a-entity id="suave"></a-entity>';
 document.write(`<a-scene ${mindar} renderer="colorManagement:true;alpha:true;antialias:true" vr-mode-ui="enabled:false" device-orientation-permission-ui="enabled:false">
 <a-camera position="0 0 0" look-controls="enabled:false" wasd-controls="enabled:false"></a-camera>
 <a-light type="ambient" intensity="0.75"></a-light><a-light type="directional" position="1 2 2" intensity="0.8"></a-light>
@@ -44,6 +44,37 @@ AFRAME.registerComponent('palco', {
   }
 });
 
+// Estabilização: o modelo não fica preso direto ao alvo (que treme), e sim a uma cópia suavizada da pose.
+// Parado: filtra forte. Em movimento: acompanha rápido. Perdas muito curtas não fazem o objeto piscar.
+AFRAME.registerComponent('estavel', {
+  init() {
+    const T = AFRAME.THREE;
+    this.p = new T.Vector3(); this.q = new T.Quaternion(); this.s = new T.Vector3();
+    this.np = new T.Vector3(); this.nq = new T.Quaternion(); this.ns = new T.Vector3();
+    this.ativo = false; this.sumido = 0; this.el.object3D.visible = false;
+  },
+  tick(_, dt) {
+    const alvo = document.getElementById('alvo').object3D, o = this.el.object3D;
+    if (!alvo.visible) {
+      this.sumido += dt;
+      if (this.sumido > 350) { this.ativo = false; o.visible = false; }
+      return;
+    }
+    this.sumido = 0;
+    alvo.matrix.decompose(this.np, this.nq, this.ns);
+    if (!this.ativo) { this.p.copy(this.np); this.q.copy(this.nq); this.s.copy(this.ns); this.ativo = true; }
+    else {
+      // quanto mudou, em larguras de cartão + radianos
+      const mov = this.p.distanceTo(this.np) / (this.ns.x || 1) + this.q.angleTo(this.nq);
+      const w = Math.min(1, Math.max(0, (mov - .04) / .25));
+      const tau = 380 - 320 * w;                       // ms
+      const a = 1 - Math.exp(-Math.min(dt, 100) / tau);
+      this.p.lerp(this.np, a); this.q.slerp(this.nq, a); this.s.lerp(this.ns, a);
+    }
+    o.position.copy(this.p); o.quaternion.copy(this.q); o.scale.copy(this.s); o.visible = true;
+  }
+});
+
 function ajustar() {
   if (!atual) return;
   // cartão deitado na mesa: o "para cima" do modelo (y) vira o z do alvo
@@ -51,7 +82,7 @@ function ajustar() {
   atual.mao.rotation.y = giro; atual.mao.scale.setScalar(escala);
 }
 function mostrar(o) {
-  const raiz = $('alvo').object3D;
+  const raiz = $(SEM_CAMERA ? 'alvo' : 'suave').object3D;
   if (atual) raiz.remove(atual.pivo);
   const m = o.criar(), pivo = new AFRAME.THREE.Group(), mao = new AFRAME.THREE.Group();
   mao.add(m.obj); pivo.add(mao); raiz.add(pivo);
@@ -73,6 +104,7 @@ function area(nome, escolher = true) {
 }
 function iniciar() {
   cena.setAttribute('palco', '');
+  if (!SEM_CAMERA) $('suave').setAttribute('estavel', '');   // depois do registro do componente
   [...new Set(OBJETOS.map(o => o.area))].forEach(n => botao('areas', n, () => area(n)));
   if (!SEM_CAMERA) botao('areas', 'Cartão em pé/deitado', () => { emPe = !emPe; ajustar(); });
   // link direto: .../#solar abre o sistema solar
