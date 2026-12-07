@@ -121,6 +121,7 @@ function onda() {
   return { obj: grupo(em(g, 0, .35, 0)), tick: t => pts.forEach((b, i) => {
     const x = -.65 + 1.3 * i / (N - 1); b.position.set(x, .18 * Math.sin(2 * Math.PI * (x / .65 - t * .6)), 0); }) };
 }
+window.KIT = { T, mat, malha, em, grupo, bola, barra, seta, rotulo, solido };
 window.OBJETOS = [
   geo('cubo', 'Cubo', 'V=8 · A=12 · F=6\nVolume = a³ · Área = 6a²', () => new (T().BoxGeometry)(.5, .5, .5), .5, '#3b82f6'),
   geo('paralelepipedo', 'Paralelepípedo', 'V=8 · A=12 · F=6\nVolume = a·b·c · Área = 2(ab+ac+bc)', () => new (T().BoxGeometry)(.7, .4, .4), .4, '#06b6d4'),
