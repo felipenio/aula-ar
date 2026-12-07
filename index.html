@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Aula em realidade aumentada</title>
+<script src="libs/aframe.min.js"></script>
+<script src="libs/mindar-image.prod.js"></script>
+<script src="libs/mindar-image-aframe.prod.js"></script>
+<script src="objetos.js"></script>
+<style>
+html{background:#0f172a}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;position:relative;font-family:system-ui,sans-serif}
+#menu{position:fixed;bottom:0;left:0;right:0;z-index:30;background:#000a;padding:8px;color:#fff}
+.linha{display:flex;gap:6px;overflow-x:auto;padding:3px 0}
+button{flex:none;border:0;border-radius:18px;padding:9px 14px;background:#334155;color:#fff;font-size:14px}
+button.on{background:#2563eb}
+#info{position:fixed;top:8px;left:8px;right:8px;z-index:30;background:#000a;color:#fff;border-radius:12px;padding:8px 12px;font-size:14px;white-space:pre-line;text-align:center;pointer-events:none}
+#info b{display:block;font-size:16px}
+</style></head>
+<body>
+<div id="info"></div>
+<div id="menu"><div class="linha" id="areas"></div><div class="linha" id="itens"></div></div>
+<script>
+// ?ver = sem câmera (para preparar a aula ou conferir os modelos)
+const SEM_CAMERA = new URLSearchParams(location.search).has('ver');
+const mindar = SEM_CAMERA ? '' : 'mindar-image="imageTargetSrc: cartao.mind; filterMinCF:0.001; filterBeta:10; missTolerance:8"';
+const alvo = SEM_CAMERA
+  ? '<a-entity id="alvo" position="0 -0.35 -1.9" rotation="22 0 0"></a-entity>'
+  : '<a-entity id="alvo" mindar-image-target="targetIndex:0"></a-entity>';
+document.write(`<a-scene ${mindar} renderer="colorManagement:true;alpha:true;antialias:true" vr-mode-ui="enabled:false" device-orientation-permission-ui="enabled:false">
+<a-camera position="0 0 0" look-controls="enabled:false" wasd-controls="enabled:false"></a-camera>
+<a-light type="ambient" intensity="0.75"></a-light><a-light type="directional" position="1 2 2" intensity="0.8"></a-light>
+${alvo}</a-scene>`);
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const cena = document.querySelector('a-scene');
+let atual = null, escala = 1, giro = 0, emPe = false;
+
+AFRAME.registerComponent('palco', {
+  init() { this.t = 0; },
+  tick(_, dt) {
+    if (!atual) return;
+    this.t += Math.min(dt, 50) / 1000; atual.tick(this.t);
+  }
+});
+
+function ajustar() {
+  if (!atual) return;
+  // cartão deitado na mesa: o "para cima" do modelo (y) vira o z do alvo
+  atual.pivo.rotation.x = SEM_CAMERA || emPe ? 0 : Math.PI / 2;
+  atual.mao.rotation.y = giro; atual.mao.scale.setScalar(escala);
+}
+function mostrar(o) {
+  const raiz = $('alvo').object3D;
+  if (atual) raiz.remove(atual.pivo);
+  const m = o.criar(), pivo = new AFRAME.THREE.Group(), mao = new AFRAME.THREE.Group();
+  mao.add(m.obj); pivo.add(mao); raiz.add(pivo);
+  atual = { pivo, mao, tick: m.tick }; escala = 1; giro = 0; ajustar();
+  $('info').innerHTML = ''; const b = document.createElement('b'); b.textContent = o.nome;
+  $('info').append(b, o.info);
+  document.querySelectorAll('#itens button').forEach(x => x.classList.toggle('on', x.dataset.id === o.id));
+  history.replaceState(null, '', location.pathname + location.search + '#' + o.id);
+}
+function botao(pai, texto, acao) {
+  const b = document.createElement('button'); b.textContent = texto; b.onclick = acao; $(pai).appendChild(b); return b;
+}
+function area(nome, escolher = true) {
+  document.querySelectorAll('#areas button').forEach(x => x.classList.toggle('on', x.textContent === nome));
+  $('itens').innerHTML = '';
+  const lista = OBJETOS.filter(o => o.area === nome);
+  lista.forEach(o => { botao('itens', o.nome, () => mostrar(o)).dataset.id = o.id; });
+  if (escolher) mostrar(lista[0]);
+}
+function iniciar() {
+  cena.setAttribute('palco', '');
+  [...new Set(OBJETOS.map(o => o.area))].forEach(n => botao('areas', n, () => area(n)));
+  if (!SEM_CAMERA) botao('areas', 'Cartão em pé/deitado', () => { emPe = !emPe; ajustar(); });
+  // link direto: .../#solar abre o sistema solar
+  const o = OBJETOS.find(x => '#' + x.id === location.hash) || OBJETOS[0];
+  area(o.area, false); mostrar(o);
+}
+cena.hasLoaded ? iniciar() : cena.addEventListener('loaded', iniciar);
+if (!SEM_CAMERA) fetch('cartao.mind', { method: 'HEAD' }).then(r => { if (!r.ok) $('info').textContent = 'O reconhecimento do cartão ainda não foi compilado.'; });
+cena.addEventListener('arError', () => { $('info').textContent = 'Não consegui abrir a câmera. Libere a permissão e recarregue.'; });
+
+// arrastar gira, pinça aumenta/diminui
+let ultimo = null;
+const medir = e => e.touches.length > 1
+  ? { d: Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY) }
+  : { x: e.touches[0].clientX };
+addEventListener('touchstart', e => { ultimo = e.target.closest('#menu') ? null : medir(e); }, { passive: true });
+addEventListener('touchmove', e => {
+  if (!ultimo) return; const n = medir(e);
+  if (n.d && ultimo.d) escala = Math.min(3, Math.max(.3, escala * n.d / ultimo.d));
+  else if (n.x !== undefined && ultimo.x !== undefined) giro += (n.x - ultimo.x) * .012;
+  ultimo = n; ajustar();
+}, { passive: true });
+if (!SEM_CAMERA) addEventListener('orientationchange', () => setTimeout(() => location.reload(), 400));
+</script></body></html>

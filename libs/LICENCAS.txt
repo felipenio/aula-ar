@@ -1,0 +1,3 @@
+Bibliotecas de terceiros em libs/ (licença MIT):
+A-Frame 1.3.0 - https://github.com/aframevr/aframe
+MindAR 1.1.5 - https://github.com/hiukim/mind-ar-js
